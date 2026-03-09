@@ -87,4 +87,24 @@ public class TrafficStats {
         return ipPhonebook.get(ip);
     }
 
+    public void bulkUpdate(Map<String, Long> localData) {
+        localData.forEach((domain, bytes) -> {
+            domainByteCount.merge(domain, bytes, Long::sum);
+        });
+    }
+
+    public void registerFlow(FlowKey flow, String domain) {
+        if (!flowToDomain.containsKey(flow)) {
+            flowToDomain.put(flow, domain);
+            domainHitCount.merge(domain, 1, Integer::sum);
+            domainStartTime.putIfAbsent(domain, System.currentTimeMillis());
+
+            System.out.println(" >>> WEBSITE VISITED: " + domain);
+        }
+    }
+
+    public String getDomainForFlow(FlowKey flow) {
+        return flowToDomain.get(flow);
+    }
+
 }
