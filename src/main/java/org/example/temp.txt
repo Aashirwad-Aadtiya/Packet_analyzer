@@ -1,0 +1,59 @@
+import org.pcap4j.packet.Packet;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class PacketSniffer {
+    private final TrafficStats stats;
+    // The "Queue" where packets wait to be processed
+    private final LinkedBlockingQueue<Packet> packetQueue = new LinkedBlockingQueue<>(10000);
+    private final ExecutorService workerPool = Executors.newFixedThreadPool(4); // 4 Worker Threads
+
+    public PacketSniffer(TrafficStats stats) {
+        this.stats = stats;
+        startWorkerThreads();
+    }
+
+    private void startWorkerThreads() {
+        for (int i = 0; i < 4; i++) {
+            workerPool.execute(() -> {
+                while (true) {
+                    try {
+                        Packet packet = packetQueue.take(); // Wait for a packet to appear in the queue
+                        processPacket(packet);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            });
+        }
+    }
+
+    private void processPacket(Packet packet) {
+        TcpPacket tcpPacket = packet.get(TcpPacket.class);
+        if (tcpPacket != null && tcpPacket.getPayload() != null) {
+            byte[] data = tcpPacket.getPayload().getRawData();
+            if (data.length > 0 && data[0] == 0x16) {
+                String domain = SniParser.extractSNI(data);
+                if (domain != null) {
+                    stats.addStats(domain, packet.length());
+                }
+            }
+        }
+    }
+
+    public void startSniffing(PcapNetworkInterface nif) {
+        try (PcapHandle handle = nif.openLive(65536, PromiscuousMode.PROMISCUOUS, 10)) {
+            while (handle.isOpen()) {
+                Packet packet = handle.getNextPacket();
+                if (packet != null) {
+                    // Just put it in the queue and immediately look for the next packet
+                    packetQueue.offer(packet);
+                }
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+}
